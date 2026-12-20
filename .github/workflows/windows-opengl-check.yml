@@ -1,0 +1,35 @@
+name: Windows OpenGL backend compile check
+
+on:
+  push:
+    branches:
+      - windows-opengl-backend
+  pull_request:
+    branches:
+      - windows-opengl-backend
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-windows-opengl-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-opengl:
+    name: Compile WGPU GLES and Windows platform feature (Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show Rust toolchain
+        run: rustc --version && cargo --version
+
+      - name: Compile WGPU renderer with Windows GLES
+        run: cargo check --locked -p gpui_renderer_wgpu --target x86_64-pc-windows-msvc
+
+      - name: Compile Windows platform with OpenGL feature
+        run: cargo check --locked -p gpui_platform_windows --no-default-features --features opengl --target x86_64-pc-windows-msvc
