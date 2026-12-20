@@ -50,7 +50,6 @@ wgpu = { workspace = true, features = ["std", "metal", "gles", "vulkan", "wgsl",
 
 [target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
 wgpu = { workspace = true, default-features = true, features = ["gles"] }
-wgpu = { workspace = true, default-features = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 js-sys.workspace = true
