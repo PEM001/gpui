@@ -437,18 +437,26 @@ impl WgpuRenderer {
             .borrow()
             .as_ref()
             .map(|ctx| ctx.instance.clone());
-        anyhow::ensure!(
-            existing_instance.is_none(),
-            "OpenGL renderer context must be initialized before sharing it with another window"
-        );
-
-        let (surface, new_context) = WgpuContext::new_with_gl_surface(
-            window,
-            |instance| create_surface(instance, raw_window_handle),
-            &config,
-        )?;
+        let (surface, new_context) = match existing_instance {
+            Some(instance) => (create_surface(&instance, raw_window_handle)?, None),
+            None => {
+                let (surface, context) = WgpuContext::new_with_gl_surface(
+                    window,
+                    |instance| create_surface(instance, raw_window_handle),
+                    &config,
+                )?;
+                (surface, Some(context))
+            }
+        };
         let mut ctx_ref = gpu_context.borrow_mut();
-        let context = ctx_ref.insert(new_context);
+        let context = match new_context {
+            Some(context) => ctx_ref.insert(context),
+            None => {
+                let context = ctx_ref.as_mut().expect("the context existed above");
+                context.check_compatible_with_surface(&surface)?;
+                context
+            }
+        };
         let atlas = Arc::new(WgpuAtlas::from_context(context));
 
         Self::new_internal(
