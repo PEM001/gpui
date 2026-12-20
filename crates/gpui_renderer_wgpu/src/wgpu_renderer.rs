@@ -417,6 +417,51 @@ impl WgpuRenderer {
         )
     }
 
+    /// Creates a renderer using the OpenGL backend exclusively.
+    /// This is intended for explicit legacy Windows hardware experiments.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn new_gl<W>(
+        gpu_context: GpuContext,
+        window: &W,
+        config: WgpuSurfaceConfig,
+    ) -> anyhow::Result<Self>
+    where
+        W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
+    {
+        let window_handle = window
+            .window_handle()
+            .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
+        let raw_window_handle = window_handle.as_raw();
+
+        let existing_instance = gpu_context
+            .borrow()
+            .as_ref()
+            .map(|ctx| ctx.instance.clone());
+        anyhow::ensure!(
+            existing_instance.is_none(),
+            "OpenGL renderer context must be initialized before sharing it with another window"
+        );
+
+        let (surface, new_context) = WgpuContext::new_with_gl_surface(
+            window,
+            |instance| create_surface(instance, raw_window_handle),
+            &config,
+        )?;
+        let mut ctx_ref = gpu_context.borrow_mut();
+        let context = ctx_ref.insert(new_context);
+        let atlas = Arc::new(WgpuAtlas::from_context(context));
+
+        Self::new_internal(
+            Some(Rc::clone(&gpu_context)),
+            context,
+            surface,
+            config,
+            true,
+            None,
+            atlas,
+        )
+    }
+
     #[cfg(target_family = "wasm")]
     pub fn new_from_canvas(
         context: &WgpuContext,
