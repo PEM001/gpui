@@ -414,7 +414,7 @@ impl WindowsPlatform {
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
                     };
-                    all_windows.request_frames(signal_at, signal_source);
+                    all_windows.request_frames();
                 }
             })
             .detach();
