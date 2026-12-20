@@ -7,13 +7,11 @@ use std::{
     },
 };
 
-use gpui::{FrameRequestSource, PlatformFrameSignal};
 use gpui_util::ResultExt;
 use parking_lot::RwLock;
 use smallvec::SmallVec;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
-    Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow},
     UI::WindowsAndMessaging::PostMessageW,
 };
 
@@ -50,7 +48,6 @@ impl WindowRegistry {
         windows.push((hwnd, Rc::downgrade(window)));
         vsync.push(VsyncWindow {
             handle: hwnd.into(),
-            frame_signal: window.state.frame_signal.clone(),
             presentable: AtomicBool::new(false),
         });
         Ok(())
@@ -107,7 +104,6 @@ pub(crate) struct VsyncWindows {
 
 struct VsyncWindow {
     handle: SafeHwnd,
-    frame_signal: Arc<PlatformFrameSignal>,
     presentable: AtomicBool,
 }
 
@@ -120,11 +116,7 @@ impl VsyncWindows {
             .any(|window| window.handle.as_raw() == hwnd)
     }
 
-    pub(crate) fn request_frames(
-        &self,
-        signal_at: Option<gpui_scheduler::Instant>,
-        signal_source: FrameRequestSource,
-    ) {
+    pub(crate) fn request_frames(&self) {
         for window in self.windows.read().iter() {
             let hwnd = window.handle.as_raw();
             let presentable = is_window_presentable(hwnd);
@@ -141,16 +133,8 @@ impl VsyncWindows {
                 .log_err();
             }
             if !presentable {
-                window.frame_signal.take();
                 continue;
             }
-            if let Some(signal_at) = signal_at {
-                window.frame_signal.record(signal_at, signal_source);
-            }
-            // SAFETY: The HWND remains registered and invalidation does not force synchronous paint.
-            unsafe { RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE) }
-                .ok()
-                .log_err();
         }
     }
 }
