@@ -1212,6 +1212,33 @@ impl PlatformWindow for WindowsWindow {
         self.state.is_fullscreen()
     }
 
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let hwnd = self.inner.hwnd;
+        let frame_signal = self.state.frame_signal.clone();
+        Some(Rc::new(move || {
+            frame_signal.record(
+                gpui_scheduler::Instant::now(),
+                FrameRequestSource::LocalSchedule,
+            );
+            // SAFETY: The registered window owns this HWND; invalidation is asynchronous.
+            unsafe { RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE) }
+                .ok()
+                .log_err();
+        }))
+    }
+
+    fn schedule_frame(&self) {
+        let hwnd = self.inner.hwnd;
+        self.state.frame_signal.record(
+            gpui_scheduler::Instant::now(),
+            FrameRequestSource::LocalSchedule,
+        );
+        // SAFETY: The registered window owns this HWND; invalidation is asynchronous.
+        unsafe { RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE) }
+            .ok()
+            .log_err();
+    }
+
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
     }
