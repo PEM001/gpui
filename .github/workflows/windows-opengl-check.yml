@@ -33,3 +33,6 @@ jobs:
 
       - name: Compile Windows platform with OpenGL feature
         run: cargo check -p gpui_platform_windows --no-default-features --features opengl --target x86_64-pc-windows-msvc
+
+      - name: Compile public GPUI platform facade with OpenGL only
+        run: cargo check -p gpui_platform --no-default-features --features opengl --target x86_64-pc-windows-msvc
