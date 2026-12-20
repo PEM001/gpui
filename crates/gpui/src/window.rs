@@ -2167,6 +2167,25 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
+                // Most Windows frame signals are idle VSync ticks. Avoid borrowing
+                // the App and querying thermal/power state unless this window has
+                // actual work to do. In particular, a static completion popup must
+                // not make every compositor tick perform foreground App work.
+                let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
+                let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
+                let has_demand_besides_animation = invalidator.is_dirty()
+                    || force_render
+                    || has_next_frame_callbacks
+                    || request_frame_options.require_presentation
+                    || needs_present.get()
+                    || high_rate_input;
+                let animation_interval = scene_animation_interval.get();
+                let has_frame_demand =
+                    has_demand_besides_animation || animation_interval.is_some();
+                if !has_frame_demand {
+                    return;
+                }
+
                 let power_state = handle
                     .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
                     .with_context(|| {
@@ -2176,19 +2195,6 @@ impl Window {
                         )
                     })
                     .log_err();
-
-                // Keep presenting briefly after high-rate input to prevent display
-                // underclocking, but subject to the same power limits as redraws.
-                let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
-                let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
-                let has_demand_besides_animation = invalidator.is_dirty()
-                    || force_render
-                    || has_next_frame_callbacks
-                    || request_frame_options.require_presentation
-                    || needs_present.get()
-                    || high_rate_input;
-                let has_frame_demand =
-                    has_demand_besides_animation || scene_animation_interval.get().is_some();
 
                 let should_throttle = !request_frame_options.require_presentation;
                 let inactive_without_high_rate_input =
@@ -2204,8 +2210,7 @@ impl Window {
                     thermal_state,
                     power_mode,
                 );
-                let animation_frame_interval = scene_animation_interval
-                    .get()
+                let animation_frame_interval = animation_interval
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
 
