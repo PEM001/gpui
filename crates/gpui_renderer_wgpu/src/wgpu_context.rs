@@ -565,6 +565,39 @@ impl WgpuContext {
         Ok((surface, context))
     }
 
+    /// Creates a surface and context using only the OpenGL ES backend.
+    /// Software adapters are rejected so legacy-GPU experiments cannot silently
+    /// fall back to a CPU renderer.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn new_with_gl_surface<W>(
+        window: &W,
+        create_surface: impl Fn(&wgpu::Instance) -> anyhow::Result<wgpu::Surface<'static>>,
+        config: &WgpuSurfaceConfig,
+    ) -> anyhow::Result<(wgpu::Surface<'static>, Self)>
+    where
+        W: raw_window_handle::HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
+    {
+        let instance = Self::instance_with_backends(
+            Some(Box::new(window.clone())),
+            wgpu::Backends::GL,
+        );
+        let surface = create_surface(&instance)?;
+        let context = Self::new_rejecting_software(instance, &surface, config, None)?;
+        let info = context.adapter.get_info();
+        anyhow::ensure!(
+            info.backend == wgpu::Backend::Gl,
+            "Expected OpenGL backend, selected {:?}",
+            info.backend
+        );
+        log::info!(
+            "Windows OpenGL hardware adapter selected: {} (vendor={:#06x}, device={:#06x})",
+            info.name,
+            info.vendor,
+            info.device
+        );
+        Ok((surface, context))
+    }
+
     pub fn check_compatible_with_surface(&self, surface: &wgpu::Surface<'_>) -> anyhow::Result<()> {
         let caps = surface.get_capabilities(&self.adapter);
         if caps.formats.is_empty() {
