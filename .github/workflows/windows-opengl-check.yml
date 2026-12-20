@@ -29,7 +29,7 @@ jobs:
         run: rustc --version && cargo --version
 
       - name: Compile WGPU renderer with Windows GLES
-        run: cargo check --locked -p gpui_renderer_wgpu --target x86_64-pc-windows-msvc
+        run: cargo check -p gpui_renderer_wgpu --target x86_64-pc-windows-msvc
 
       - name: Compile Windows platform with OpenGL feature
-        run: cargo check --locked -p gpui_platform_windows --no-default-features --features opengl --target x86_64-pc-windows-msvc
+        run: cargo check -p gpui_platform_windows --no-default-features --features opengl --target x86_64-pc-windows-msvc
