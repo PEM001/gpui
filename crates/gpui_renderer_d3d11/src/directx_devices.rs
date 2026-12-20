@@ -5,7 +5,7 @@ use windows::Win32::{
     Foundation::HMODULE,
     Graphics::{
         Direct3D::{
-            D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_1,
+            D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_1,
             D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
         },
         Direct3D11::{
@@ -15,7 +15,7 @@ use windows::Win32::{
         },
         Dxgi::{
             CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
-            IDXGIAdapter1, IDXGIFactory6,
+            IDXGIAdapter1, IDXGIDevice, IDXGIFactory6,
         },
     },
 };
@@ -112,16 +112,21 @@ fn get_adapter(
     ID3D11DeviceContext,
     D3D_FEATURE_LEVEL,
 )> {
+    // Prefer a real hardware adapter whenever it supports all features GPUI needs.
     for adapter_index in 0.. {
-        let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index)?.cast()? };
+        let adapter: IDXGIAdapter1 = match unsafe { dxgi_factory.EnumAdapters(adapter_index) } {
+            Ok(adapter) => unsafe { adapter.cast()? },
+            // DXGI_ERROR_NOT_FOUND means enumeration is complete.
+            Err(error) if error.code().0 as u32 == 0x887A0002 => break,
+            Err(error) => return Err(error).context("Enumerating DXGI adapters"),
+        };
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
             let gpu_name = String::from_utf16_lossy(&desc.Description)
                 .trim_matches(char::from(0))
                 .to_string();
-            log::info!("Using GPU: {}", gpu_name);
+            log::info!("Checking GPU adapter: {}", gpu_name);
         }
-        // Check to see whether the adapter supports Direct3D 11 and create
-        // the device if it does.
+
         let mut context: Option<ID3D11DeviceContext> = None;
         let mut feature_level = D3D_FEATURE_LEVEL::default();
         if let Some(device) = get_device(
@@ -132,11 +137,55 @@ fn get_adapter(
         )
         .log_err()
         {
+            log::info!("Using hardware Direct3D adapter.");
             return Ok((adapter, device, context.unwrap(), feature_level));
         }
     }
 
-    unreachable!()
+    // No hardware adapter passed the GPUI capability checks. Try Microsoft's
+    // CPU-based WARP adapter explicitly; it is not returned by normal hardware
+    // adapter enumeration on all systems.
+    log::warn!("No compatible hardware adapter found; trying Microsoft WARP.");
+    let mut device: Option<ID3D11Device> = None;
+    let mut context: Option<ID3D11DeviceContext> = None;
+    let mut feature_level = D3D_FEATURE_LEVEL::default();
+    let device_flags = if debug_layer_available {
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG
+    } else {
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT
+    };
+
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_WARP,
+            HMODULE::default(),
+            device_flags,
+            Some(&[D3D_FEATURE_LEVEL_11_0]),
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            Some(&mut feature_level),
+            Some(&mut context),
+        )
+        .context("Creating Direct3D 11 WARP device")?;
+    }
+
+    let device = device.context("D3D11CreateDevice returned no WARP device")?;
+    ensure_required_features(&device).context("WARP does not provide required GPUI features")?;
+
+    // GPUI's presentation path needs the DXGI adapter associated with the device.
+    let dxgi_device: IDXGIDevice = device.cast().context("Querying IDXGIDevice for WARP")?;
+    let adapter: IDXGIAdapter1 = unsafe { dxgi_device.GetAdapter()? }
+        .cast()
+        .context("Querying WARP IDXGIAdapter1")?;
+
+    log::warn!("Using Microsoft WARP software renderer (CPU).");
+    Ok((
+        adapter,
+        device,
+        context.context("D3D11CreateDevice returned no WARP context")?,
+        feature_level,
+    ))
 }
 
 #[inline]
@@ -171,6 +220,12 @@ fn get_device(
         )?;
     }
     let device = device.unwrap();
+    ensure_required_features(&device)?;
+    Ok(device)
+}
+
+#[inline]
+fn ensure_required_features(device: &ID3D11Device) -> Result<()> {
     let mut data = D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS::default();
     unsafe {
         device
@@ -185,7 +240,7 @@ fn get_device(
         .ComputeShaders_Plus_RawAndStructuredBuffers_Via_Shader_4_x
         .as_bool()
     {
-        Ok(device)
+        Ok(())
     } else {
         Err(anyhow::anyhow!(
             "Required feature StructuredBuffer is not supported by GPU/driver"
