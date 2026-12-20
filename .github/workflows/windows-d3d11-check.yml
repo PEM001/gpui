@@ -1,0 +1,32 @@
+name: Windows D3D11 renderer compile check
+
+on:
+  push:
+    branches:
+      - warp-fallback
+  pull_request:
+    branches:
+      - warp-fallback
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpui-warp-windows-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-d3d11:
+    name: Compile gpui_renderer_d3d11 (Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show Rust toolchain
+        run: rustc --version && cargo --version
+
+      - name: Compile D3D11 renderer
+        run: cargo check --locked -p gpui_renderer_d3d11 --target x86_64-pc-windows-msvc
