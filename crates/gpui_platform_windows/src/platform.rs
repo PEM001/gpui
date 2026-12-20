@@ -173,7 +173,7 @@ impl Drop for PowerRequest {
 impl WindowsPlatform {
     pub fn new(headless: bool) -> Result<Self> {
         anyhow::ensure!(
-            headless || cfg!(feature = "d3d11"),
+            headless || cfg!(any(feature = "d3d11", feature = "opengl")),
             WINDOWING_REQUIRES_D3D11
         );
         Self::create(headless)
@@ -372,7 +372,11 @@ impl WindowsPlatform {
                 );
             }
         });
-        *self.inner.state.graphics.borrow_mut() = Some(WindowGraphics::D3D11(graphics));
+        #[cfg(feature = "d3d11")]
+        let window_graphics = WindowGraphics::D3D11(graphics);
+        #[cfg(all(feature = "opengl", not(feature = "d3d11")))]
+        let window_graphics = WindowGraphics::OpenGL(graphics);
+        *self.inner.state.graphics.borrow_mut() = Some(window_graphics);
         self.begin_vsync_thread(device_monitor);
         Ok(())
     }
