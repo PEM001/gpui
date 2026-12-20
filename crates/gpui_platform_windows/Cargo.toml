@@ -20,6 +20,8 @@ default = ["gpui/default", "d3d11", "windows-manifest"]
 windows-manifest = ["dep:embed-resource"]
 # Without a renderer, the Windows platform can run headless but cannot open windows.
 d3d11 = ["dep:gpui_renderer_d3d11"]
+# Experimental Windows OpenGL renderer, implemented through WGPU GLES.
+opengl = ["dep:gpui_renderer_wgpu"]
 bench-support = ["gpui/bench-support", "headless-renderer", "gpui_renderer_d3d11?/bench-support"]
 test-support = ["gpui/test-support", "headless-renderer", "gpui_renderer_d3d11?/test-support"]
 headless-renderer = ["gpui/headless-renderer", "gpui_renderer_d3d11?/headless-renderer"]
@@ -35,6 +37,7 @@ dunce.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui_renderer_d3d11 = { workspace = true, optional = true }
+gpui_renderer_wgpu = { workspace = true, optional = true }
 gpui_util.workspace = true
 itertools.workspace = true
 log.workspace = true
