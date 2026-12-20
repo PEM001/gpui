@@ -173,7 +173,11 @@ impl GraphicsRenderer {
             #[cfg(feature = "d3d11")]
             Self::D3D11(renderer) => renderer.draw(scene, _background),
             #[cfg(all(feature = "opengl", not(feature = "d3d11")))]
-            Self::OpenGL { renderer, .. } => {
+            Self::OpenGL { renderer, window } => {
+                if renderer.device_lost() {
+                    log::warn!("OpenGL GPU device was lost; attempting renderer recovery");
+                    renderer.recover(window)?;
+                }
                 let _presented = renderer.draw(scene);
                 Ok(())
             }
