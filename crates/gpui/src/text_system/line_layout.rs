@@ -422,25 +422,36 @@ impl LineLayout {
     fn clusters(&self) -> Vec<Cluster> {
         let mut clusters: Vec<Cluster> = Vec::new();
         for run in &self.runs {
-            let rtl = match (run.glyphs.first(), run.glyphs.last()) {
-                (Some(first), Some(last)) => last.index < first.index,
-                _ => false,
-            };
             let run_start = clusters.len();
-            for glyph in &run.glyphs {
-                match clusters[run_start..].last_mut() {
-                    Some(cluster) if cluster.start == glyph.index => {
-                        cluster.left = cluster.left.min(glyph.position.x);
-                    }
-                    _ => clusters.push(Cluster {
-                        start: glyph.index,
-                        end: glyph.index,
-                        left: glyph.position.x,
-                        right: glyph.position.x,
-                        rtl,
-                    }),
+            let mut glyphs = run.glyphs.iter().peekable();
+            let mut previous_index = None;
+            while let Some(glyph) = glyphs.next() {
+                let index = glyph.index;
+                let mut left = glyph.position.x;
+                while glyphs.peek().is_some_and(|next| next.index == index) {
+                    left = left.min(glyphs.next().unwrap().position.x);
                 }
+                let next_index = glyphs.peek().map(|next| next.index);
+                // A run can contain more than one directional segment. Determine
+                // each cluster's direction from its neighboring logical indices
+                // instead of assigning the direction of the whole run to all of
+                // its clusters.
+                let rtl = next_index
+                    .map(|next| next < index)
+                    .or_else(|| previous_index.map(|previous| previous > index))
+                    .unwrap_or(false);
+                clusters.push(Cluster {
+                    start: index,
+                    end: index,
+                    left,
+                    right: left,
+                    rtl,
+                });
+                previous_index = Some(index);
             }
+            debug_assert!(clusters[run_start..].windows(2).all(|pair| {
+                pair[0].start != pair[1].start
+            }));
         }
         let mut starts: Vec<usize> = clusters.iter().map(|cluster| cluster.start).collect();
         starts.sort_unstable();
@@ -1924,6 +1935,32 @@ mod tests {
         assert_eq!(layout.x_for_index(10), px(40.));
         assert_eq!(layout.x_for_index(11), px(80.));
         assert_eq!(layout.x_for_index(12), px(90.));
+    }
+
+    #[test]
+    fn unordered_glyph_run_keeps_direction_per_visual_cluster() {
+        // A mixed-direction run can reverse direction within one paint-order
+        // sequence. Cluster direction must follow local neighboring indices.
+        let layout = LineLayout {
+            width: px(40.),
+            len: 7,
+            ..make_layout(vec![
+                glyph_at(0., 0),
+                glyph_at(10., 4),
+                glyph_at(20., 2),
+                glyph_at(30., 6),
+            ])
+        };
+        let clusters = layout.clusters();
+        let direction_by_index: FxHashMap<usize, bool> = clusters
+            .iter()
+            .map(|cluster| (cluster.start, cluster.rtl))
+            .collect();
+        assert_eq!(direction_by_index.get(&0), Some(&false));
+        assert_eq!(direction_by_index.get(&4), Some(&true));
+        assert_eq!(direction_by_index.get(&2), Some(&false));
+        assert_eq!(direction_by_index.get(&6), Some(&false));
+        assert!(layout.has_rtl());
     }
 
     #[test]
