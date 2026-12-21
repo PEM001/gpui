@@ -1924,9 +1924,12 @@ mod tests {
         let ltr = LineLayout {
             width: px(30.),
             len: 3,
-            ..LineLayout::default()
+            ..make_layout(vec![glyph_at(0., 0), glyph_at(10., 1), glyph_at(20., 2)])
         };
-        assert!(ltr.x_ranges_for_index_range(1..2).is_empty());
+        assert_eq!(
+            ltr.x_ranges_for_index_range(1..2).to_vec(),
+            vec![px(10.)..px(20.)]
+        );
     }
 
     #[test]
