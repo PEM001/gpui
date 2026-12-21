@@ -248,6 +248,25 @@ pub struct ShapedGlyph {
     pub is_emoji: bool,
 }
 
+/// A visual cluster of glyphs sharing a source-text index.
+#[derive(Clone, Copy, Debug)]
+struct Cluster {
+    start: usize,
+    end: usize,
+    left: Pixels,
+    right: Pixels,
+    rtl: bool,
+}
+
+impl Cluster {
+    fn x_at(&self, index: usize) -> Pixels {
+        let share = index.saturating_sub(self.start) as f32
+            / (self.end - self.start).max(1) as f32;
+        let offset = (self.right - self.left) * share.clamp(0., 1.);
+        if self.rtl { self.right - offset } else { self.left + offset }
+    }
+}
+
 impl LineLayout {
     fn glyph_for_index(&self, index: usize) -> Option<WrapBoundary> {
         let mut best = None;
@@ -321,21 +340,161 @@ impl LineLayout {
         padding_top + self.ascent
     }
 
-    /// The index for the character at the given x coordinate
+    /// The index for the character at the given x coordinate.
     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
-        (x < self.width).then(|| PlacedRow::unwrapped(self, Point::default()).index_for_x(x))
+        if x >= self.width {
+            None
+        } else if self.has_rtl() {
+            Some(self.bidi_index_for_x(x))
+        } else {
+            Some(PlacedRow::unwrapped(self, Point::default()).index_for_x(x))
+        }
     }
 
-    /// closest_index_for_x returns the character boundary closest to the given x coordinate
-    /// (e.g. to handle aligning up/down arrow keys)
+    /// Returns the character boundary closest to the given x coordinate.
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
-        PlacedRow::unwrapped(self, Point::default()).closest_index_for_x(x)
+        if self.has_rtl() {
+            self.bidi_closest_index_for_x(x)
+        } else {
+            PlacedRow::unwrapped(self, Point::default()).closest_index_for_x(x)
+        }
     }
 
-    /// The x position of the character at the given index
+    /// The x position of the caret at the given logical byte index.
     pub fn x_for_index(&self, index: usize) -> Pixels {
-        self.glyph_for_index(index)
-            .map_or(self.width, |at| self.glyph(at).position.x)
+        if self.has_rtl() {
+            self.bidi_x_for_index(index)
+        } else {
+            self.glyph_for_index(index)
+                .map_or(self.width, |at| self.glyph(at).position.x)
+        }
+    }
+
+    /// Returns the visual stretches occupied by a logical byte range.
+    pub fn x_ranges_for_index_range(&self, range: Range<usize>) -> SmallVec<[Range<Pixels>; 2]> {
+        let mut stretches = SmallVec::new();
+        if range.start >= range.end {
+            return stretches;
+        }
+        if !self.has_rtl() {
+            stretches.push(self.x_for_index(range.start)..self.x_for_index(range.end));
+            return stretches;
+        }
+        for cluster in self.clusters() {
+            let start = range.start.max(cluster.start);
+            let end = range.end.min(cluster.end);
+            if start >= end { continue; }
+            let (left, right) = (cluster.x_at(start), cluster.x_at(end));
+            let (left, right) = (left.min(right), left.max(right));
+            match stretches.last_mut() {
+                Some(last) if (last.end - left).abs() < px(0.5) => last.end = right,
+                _ => stretches.push(left..right),
+            }
+        }
+        stretches
+    }
+
+    fn has_rtl(&self) -> bool {
+        self.runs.iter().any(|run| run.glyphs.windows(2).any(|pair| pair[1].index < pair[0].index))
+    }
+
+    fn clusters(&self) -> Vec<Cluster> {
+        let mut clusters: Vec<Cluster> = Vec::new();
+        for run in &self.runs {
+            let rtl = match (run.glyphs.first(), run.glyphs.last()) {
+                (Some(first), Some(last)) => last.index < first.index,
+                _ => false,
+            };
+            let run_start = clusters.len();
+            for glyph in &run.glyphs {
+                match clusters[run_start..].last_mut() {
+                    Some(cluster) if cluster.start == glyph.index => {
+                        cluster.left = cluster.left.min(glyph.position.x);
+                    }
+                    _ => clusters.push(Cluster {
+                        start: glyph.index,
+                        end: glyph.index,
+                        left: glyph.position.x,
+                        right: glyph.position.x,
+                        rtl,
+                    }),
+                }
+            }
+        }
+        let mut starts: Vec<usize> = clusters.iter().map(|cluster| cluster.start).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        for cluster in &mut clusters {
+            let next = starts.partition_point(|&start| start <= cluster.start);
+            cluster.end = starts.get(next).copied().unwrap_or(self.len).max(cluster.start);
+        }
+        clusters.sort_by_key(|cluster| (cluster.left, cluster.start));
+        for ix in 0..clusters.len() {
+            let next_left = clusters.get(ix + 1).map_or(self.width, |cluster| cluster.left);
+            clusters[ix].right = next_left.max(clusters[ix].left);
+        }
+        clusters
+    }
+
+    fn bidi_index_for_x(&self, x: Pixels) -> usize {
+        self.clusters()
+            .iter()
+            .find(|cluster| cluster.left <= x && x < cluster.right)
+            .map_or(0, |cluster| cluster.start)
+    }
+
+    fn bidi_x_for_index(&self, index: usize) -> Pixels {
+        let clusters = self.clusters();
+        let by_start: FxHashMap<usize, &Cluster> =
+            clusters.iter().map(|cluster| (cluster.start, cluster)).collect();
+        let by_end: FxHashMap<usize, &Cluster> = clusters
+            .iter()
+            .filter(|cluster| cluster.end > cluster.start)
+            .map(|cluster| (cluster.end, cluster))
+            .collect();
+        self.bidi_caret_x(&clusters, &by_start, &by_end, index)
+    }
+
+    fn bidi_caret_x(
+        &self,
+        clusters: &[Cluster],
+        by_start: &FxHashMap<usize, &Cluster>,
+        by_end: &FxHashMap<usize, &Cluster>,
+        index: usize,
+    ) -> Pixels {
+        let index = index.min(self.len);
+        if let Some(inside) = clusters.iter().find(|cluster| cluster.start < index && index < cluster.end) {
+            return inside.x_at(index);
+        }
+        match (by_end.get(&index), by_start.get(&index)) {
+            (Some(previous), _) if previous.rtl => previous.x_at(previous.end),
+            (_, Some(next)) => next.x_at(next.start),
+            (Some(previous), None) => previous.x_at(previous.end),
+            (None, None) => clusters
+                .iter()
+                .filter(|cluster| cluster.start >= index)
+                .min_by_key(|cluster| cluster.start)
+                .map_or(self.width, |cluster| cluster.x_at(cluster.start)),
+        }
+    }
+
+    fn bidi_closest_index_for_x(&self, x: Pixels) -> usize {
+        let clusters = self.clusters();
+        let by_start: FxHashMap<usize, &Cluster> =
+            clusters.iter().map(|cluster| (cluster.start, cluster)).collect();
+        let by_end: FxHashMap<usize, &Cluster> = clusters
+            .iter()
+            .filter(|cluster| cluster.end > cluster.start)
+            .map(|cluster| (cluster.end, cluster))
+            .collect();
+        let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
+        clusters.iter().map(|cluster| cluster.start).chain([self.len])
+            .min_by_key(|&index| {
+                let distance = (self.bidi_caret_x(&clusters, &by_start, &by_end, index) - x).abs();
+                let own = under.is_some_and(|cluster| index == cluster.start || index == cluster.end);
+                (distance.round(), !own)
+            })
+            .unwrap_or(0)
     }
 
     /// The corresponding Font at the given index
@@ -675,6 +834,9 @@ impl<'a> PlacedRow<'a> {
 
     #[inline]
     fn index_for_x(self, x: Pixels) -> usize {
+        if self.row.start.is_none() && self.row.end.is_none() && self.row.layout.has_rtl() {
+            return self.row.layout.bidi_index_for_x(x - self.origin.x + self.start_x);
+        }
         for (_, glyphs) in self.row.runs().rev() {
             for glyph in glyphs.iter().rev() {
                 if self.glyph_x(glyph) <= x {
@@ -689,6 +851,9 @@ impl<'a> PlacedRow<'a> {
 
     #[inline]
     fn closest_index_for_x(self, x: Pixels) -> usize {
+        if self.row.start.is_none() && self.row.end.is_none() && self.row.layout.has_rtl() {
+            return self.row.layout.bidi_closest_index_for_x(x - self.origin.x + self.start_x);
+        }
         let mut previous = None;
         for (_, glyphs) in self.row.runs() {
             for glyph in glyphs {
