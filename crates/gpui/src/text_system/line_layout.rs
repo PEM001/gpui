@@ -429,7 +429,12 @@ impl LineLayout {
             let next = starts.partition_point(|&start| start <= cluster.start);
             cluster.end = starts.get(next).copied().unwrap_or(self.len).max(cluster.start);
         }
-        clusters.sort_by_key(|cluster| (cluster.left, cluster.start));
+        clusters.sort_by(|a, b| {
+            a.left
+                .partial_cmp(&b.left)
+                .unwrap_or(cmp::Ordering::Equal)
+                .then_with(|| a.start.cmp(&b.start))
+        });
         for ix in 0..clusters.len() {
             let next_left = clusters.get(ix + 1).map_or(self.width, |cluster| cluster.left);
             clusters[ix].right = next_left.max(clusters[ix].left);
@@ -490,11 +495,17 @@ impl LineLayout {
             .collect();
         let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
         clusters.iter().map(|cluster| cluster.start).chain([self.len])
-            .min_by_key(|&index| {
-                let distance = (self.bidi_caret_x(&clusters, &by_start, &by_end, index) - x).abs();
-                let own = under.is_some_and(|cluster| index == cluster.start || index == cluster.end);
-                (distance.round(), !own)
+            .min_by(|&&a, &&b| {
+                let distance_a = (self.bidi_caret_x(&clusters, &by_start, &by_end, a) - x).abs();
+                let distance_b = (self.bidi_caret_x(&clusters, &by_start, &by_end, b) - x).abs();
+                let own_a = under.is_some_and(|cluster| a == cluster.start || a == cluster.end);
+                let own_b = under.is_some_and(|cluster| b == cluster.start || b == cluster.end);
+                distance_a
+                    .partial_cmp(&distance_b)
+                    .unwrap_or(cmp::Ordering::Equal)
+                    .then_with(|| own_b.cmp(&own_a))
             })
+            .copied()
             .unwrap_or(0)
     }
 
