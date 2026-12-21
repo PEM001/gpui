@@ -500,30 +500,26 @@ impl LineLayout {
     }
 
     fn bidi_closest_index_for_x(&self, x: Pixels) -> usize {
-        // Resolve hit-testing against the visual cluster under the pointer instead
-        // of collapsing a bidi boundary to one logical caret x. At an LTR/RTL
-        // boundary the same logical byte index can have two visual caret positions;
-        // choosing globally by logical index makes drag selection jump across runs.
         let clusters = self.clusters();
-        clusters
+        let by_start: FxHashMap<usize, &Cluster> =
+            clusters.iter().map(|cluster| (cluster.start, cluster)).collect();
+        let by_end: FxHashMap<usize, &Cluster> = clusters
             .iter()
-            .flat_map(|cluster| {
-                let (left_index, right_index) = if cluster.rtl {
-                    (cluster.end, cluster.start)
-                } else {
-                    (cluster.start, cluster.end)
-                };
-                [
-                    ((cluster.left - x).abs(), left_index),
-                    ((cluster.right - x).abs(), right_index),
-                ]
-            })
-            .min_by(|(distance_a, _), (distance_b, _)| {
+            .filter(|cluster| cluster.end > cluster.start)
+            .map(|cluster| (cluster.end, cluster))
+            .collect();
+        let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
+        clusters.iter().map(|cluster| cluster.start).chain([self.len])
+            .min_by(|&a, &b| {
+                let distance_a = (self.bidi_caret_x(&clusters, &by_start, &by_end, a) - x).abs();
+                let distance_b = (self.bidi_caret_x(&clusters, &by_start, &by_end, b) - x).abs();
+                let own_a = under.is_some_and(|cluster| a == cluster.start || a == cluster.end);
+                let own_b = under.is_some_and(|cluster| b == cluster.start || b == cluster.end);
                 distance_a
-                    .partial_cmp(distance_b)
+                    .partial_cmp(&distance_b)
                     .unwrap_or(cmp::Ordering::Equal)
+                    .then_with(|| own_b.cmp(&own_a))
             })
-            .map(|(_, index)| index.min(self.len))
             .unwrap_or(0)
     }
 
