@@ -448,10 +448,20 @@ impl LineLayout {
     }
 
     fn bidi_index_for_x(&self, x: Pixels) -> usize {
-        self.clusters()
-            .iter()
+        let Some(cluster) = self
+            .clusters()
+            .into_iter()
             .find(|cluster| cluster.left <= x && x < cluster.right)
-            .map_or(0, |cluster| cluster.start)
+        else {
+            return 0;
+        };
+        let start_x = cluster.x_at(cluster.start);
+        let end_x = cluster.x_at(cluster.end);
+        if (x - start_x).abs() <= (x - end_x).abs() {
+            cluster.start
+        } else {
+            cluster.end
+        }
     }
 
     fn bidi_x_for_index(&self, index: usize) -> Pixels {
