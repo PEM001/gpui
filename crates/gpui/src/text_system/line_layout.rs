@@ -388,15 +388,30 @@ impl LineLayout {
         for cluster in self.clusters() {
             let start = range.start.max(cluster.start);
             let end = range.end.min(cluster.end);
-            if start >= end { continue; }
+            if start >= end {
+                continue;
+            }
             let (left, right) = (cluster.x_at(start), cluster.x_at(end));
-            let (left, right) = (left.min(right), left.max(right));
-            match stretches.last_mut() {
-                Some(last) if (last.end - left).abs() < px(0.5) => last.end = right,
-                _ => stretches.push(left..right),
+            stretches.push(left.min(right)..left.max(right));
+        }
+        // Logical order and visual order run in opposite directions inside RTL
+        // runs. Merge only after sorting by visual x so adjacent selected Arabic
+        // glyphs are painted as one continuous highlight.
+        stretches.sort_unstable_by(|a, b| {
+            a.start
+                .partial_cmp(&b.start)
+                .unwrap_or(cmp::Ordering::Equal)
+        });
+        let mut merged: SmallVec<[Range<Pixels>; 2]> = SmallVec::new();
+        for stretch in stretches {
+            match merged.last_mut() {
+                Some(last) if stretch.start <= last.end + px(0.5) => {
+                    last.end = last.end.max(stretch.end);
+                }
+                _ => merged.push(stretch),
             }
         }
-        stretches
+        merged
     }
 
     /// Whether any shaped run is laid out right-to-left.
@@ -1935,6 +1950,55 @@ mod tests {
             layout.x_ranges_for_index_range(2..6).to_vec(),
             vec![px(20.)..px(40.), px(60.)..px(70.)]
         );
+        let ltr = LineLayout {
+            width: px(30.),
+            len: 3,
+            ..make_layout(vec![glyph_at(0., 0), glyph_at(10., 1), glyph_at(20., 2)])
+        };
+        assert_eq!(
+            ltr.x_ranges_for_index_range(1..2).to_vec(),
+            vec![px(10.)..px(20.)]
+        );
+    }
+
+    #[test]
+    fn utf8_persian_selection_merges_adjacent_visual_glyphs() {
+        // "AتستB": the Arabic glyphs are painted right-to-left, while their
+        // indices remain UTF-8 byte offsets in logical source order.
+        let text = "AتستB";
+        assert_eq!(text.len(), 8);
+        let layout = LineLayout {
+            font_size: px(16.),
+            width: px(50.),
+            ascent: px(12.),
+            descent: px(4.),
+            runs: vec![
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![glyph_at(0., 0)].into_iter().collect(),
+                },
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![
+                        glyph_at(10., 5),
+                        glyph_at(20., 3),
+                        glyph_at(30., 1),
+                    ]
+                    .into_iter()
+                    .collect(),
+                },
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![glyph_at(40., 7)].into_iter().collect(),
+                },
+            ],
+            len: text.len(),
+        };
+        assert_eq!(
+            layout.x_ranges_for_index_range(1..7).to_vec(),
+            vec![px(10.)..px(40.)]
+        );
+        // The LTR-only path remains a single unchanged visual range.
         let ltr = LineLayout {
             width: px(30.),
             len: 3,
