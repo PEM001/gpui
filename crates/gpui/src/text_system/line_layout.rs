@@ -394,7 +394,8 @@ impl LineLayout {
         stretches
     }
 
-    fn has_rtl(&self) -> bool {
+    /// Whether any shaped run is laid out right-to-left.
+    pub fn has_rtl(&self) -> bool {
         self.runs.iter().any(|run| run.glyphs.windows(2).any(|pair| pair[1].index < pair[0].index))
     }
 
