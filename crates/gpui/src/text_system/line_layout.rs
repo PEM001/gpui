@@ -1848,6 +1848,75 @@ mod tests {
         }
     }
 
+    fn mixed_rtl_layout() -> LineLayout {
+        LineLayout {
+            font_size: px(16.),
+            width: px(90.),
+            ascent: px(12.),
+            descent: px(4.),
+            runs: vec![
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![glyph_at(0., 0), glyph_at(10., 1), glyph_at(20., 2), glyph_at(30., 3)].into_iter().collect(),
+                },
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![glyph_at(40., 8), glyph_at(50., 6), glyph_at(60., 4)].into_iter().collect(),
+                },
+                ShapedRun {
+                    font_id: FontId(0),
+                    glyphs: vec![glyph_at(70., 10), glyph_at(80., 11)].into_iter().collect(),
+                },
+            ],
+            len: 12,
+        }
+    }
+
+    #[test]
+    fn rtl_caret_positions_follow_logical_text_boundaries() {
+        let layout = mixed_rtl_layout();
+        assert_eq!(layout.x_for_index(0), px(0.));
+        assert_eq!(layout.x_for_index(3), px(30.));
+        assert_eq!(layout.x_for_index(4), px(70.));
+        assert_eq!(layout.x_for_index(6), px(60.));
+        assert_eq!(layout.x_for_index(8), px(50.));
+        assert_eq!(layout.x_for_index(10), px(40.));
+        assert_eq!(layout.x_for_index(11), px(80.));
+        assert_eq!(layout.x_for_index(12), px(90.));
+    }
+
+    #[test]
+    fn rtl_hit_testing_maps_visual_positions_to_logical_indices() {
+        let layout = mixed_rtl_layout();
+        assert_eq!(layout.index_for_x(px(5.)), Some(0));
+        assert_eq!(layout.index_for_x(px(45.)), Some(8));
+        assert_eq!(layout.index_for_x(px(65.)), Some(4));
+        assert_eq!(layout.index_for_x(px(95.)), None);
+        assert_eq!(layout.closest_index_for_x(px(68.)), 4);
+        assert_eq!(layout.closest_index_for_x(px(62.)), 6);
+        assert_eq!(layout.closest_index_for_x(px(47.)), 8);
+        assert_eq!(layout.closest_index_for_x(px(42.)), 10);
+        assert_eq!(layout.closest_index_for_x(px(12.)), 1);
+        assert_eq!(layout.closest_index_for_x(px(-5.)), 0);
+        assert_eq!(layout.closest_index_for_x(px(200.)), 12);
+    }
+
+    #[test]
+    fn rtl_selection_geometry_can_have_disjoint_visual_ranges() {
+        let layout = mixed_rtl_layout();
+        assert_eq!(layout.x_ranges_for_index_range(4..8).to_vec(), vec![px(50.)..px(70.)]);
+        assert_eq!(
+            layout.x_ranges_for_index_range(2..6).to_vec(),
+            vec![px(20.)..px(40.), px(60.)..px(70.)]
+        );
+        let ltr = LineLayout {
+            width: px(30.),
+            len: 3,
+            ..LineLayout::default()
+        };
+        assert!(ltr.x_ranges_for_index_range(1..2).is_empty());
+    }
+
     #[test]
     fn split_preserves_glyph_order_across_run_joins() {
         for indices in [
