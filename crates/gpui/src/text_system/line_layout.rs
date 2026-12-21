@@ -259,11 +259,16 @@ struct Cluster {
 }
 
 impl Cluster {
+    /// Return the visual caret edge for a valid UTF-8 boundary in this cluster.
+    /// Glyph clusters are indivisible here: never interpolate through UTF-8 bytes.
     fn x_at(&self, index: usize) -> Pixels {
-        let share = index.saturating_sub(self.start) as f32
-            / (self.end - self.start).max(1) as f32;
-        let offset = (self.right - self.left) * share.clamp(0., 1.);
-        if self.rtl { self.right - offset } else { self.left + offset }
+        if index <= self.start {
+            if self.rtl { self.right } else { self.left }
+        } else if self.rtl {
+            self.left
+        } else {
+            self.right
+        }
     }
 }
 
@@ -495,7 +500,7 @@ impl LineLayout {
             .collect();
         let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
         clusters.iter().map(|cluster| cluster.start).chain([self.len])
-            .min_by(|&&a, &&b| {
+            .min_by(|&a, &b| {
                 let distance_a = (self.bidi_caret_x(&clusters, &by_start, &by_end, a) - x).abs();
                 let distance_b = (self.bidi_caret_x(&clusters, &by_start, &by_end, b) - x).abs();
                 let own_a = under.is_some_and(|cluster| a == cluster.start || a == cluster.end);
@@ -505,7 +510,6 @@ impl LineLayout {
                     .unwrap_or(cmp::Ordering::Equal)
                     .then_with(|| own_b.cmp(&own_a))
             })
-            .copied()
             .unwrap_or(0)
     }
 
