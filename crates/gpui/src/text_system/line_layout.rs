@@ -2059,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn visual_caret_navigation_follows_painted_order_across_bidi_runs() {
+    fn rtl_visual_caret_navigation_follows_painted_order_across_bidi_runs() {
         let layout = mixed_rtl_layout();
 
         let (index, x, ordinal) = layout.visual_neighbor(12, None, false).unwrap();
@@ -2095,7 +2095,7 @@ mod tests {
     }
 
     #[test]
-    fn directwrite_rtl_advances_cover_the_trailing_edge_of_each_glyph() {
+    fn rtl_directwrite_advances_cover_the_trailing_edge_of_each_glyph() {
         // DirectWrite provides paint-order glyphs and the actual advance for
         // each glyph. A one-glyph RTL run must still be recognized as RTL, and
         // hit testing must use the glyph's advance rather than the next origin.
