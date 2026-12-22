@@ -906,6 +906,7 @@ impl AppleTextSystemState {
                     id: GlyphId(glyph_id as u32),
                     position: point(position.x as f32, position.y as f32).map(px),
                     advance: px(0.),
+                    advance_offset: px(0.),
                     is_rtl: None,
                     index: ix_converter.utf8_ix,
                     is_emoji: self.is_color_glyph(font_id, GlyphId(glyph_id.into())),
