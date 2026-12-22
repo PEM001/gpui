@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gpui-windows-opengl-check-${{ github.ref }}
+  group: gpui-windows-opengl-check-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
