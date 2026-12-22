@@ -2004,6 +2004,36 @@ mod tests {
     }
 
     #[test]
+    fn directwrite_rtl_advances_cover_the_trailing_edge_of_each_glyph() {
+        // DirectWrite provides paint-order glyphs and the actual advance for
+        // each glyph. A one-glyph RTL run must still be recognized as RTL, and
+        // hit testing must use the glyph's advance rather than the next origin.
+        let mut glyphs = vec![glyph_at(0., 4), glyph_at(10., 2), glyph_at(20., 0)];
+        for glyph in &mut glyphs {
+            glyph.advance = px(10.);
+            glyph.is_rtl = Some(true);
+        }
+        let layout = LineLayout {
+            width: px(30.),
+            len: 6,
+            ..make_layout(glyphs)
+        };
+
+        assert!(layout.has_rtl());
+        assert!(layout.clusters().iter().all(|cluster| cluster.rtl));
+        assert_eq!(layout.index_for_x(px(2.)), Some(6));
+        assert_eq!(layout.index_for_x(px(8.)), Some(4));
+        assert_eq!(
+            layout.x_ranges_for_index_range(4..6).to_vec(),
+            vec![px(0.)..px(10.)]
+        );
+        assert_eq!(
+            layout.x_ranges_for_index_range(0..6).to_vec(),
+            vec![px(0.)..px(30.)]
+        );
+    }
+
+    #[test]
     fn rtl_selection_geometry_can_have_disjoint_visual_ranges() {
         let layout = mixed_rtl_layout();
         assert_eq!(layout.x_ranges_for_index_range(4..8).to_vec(), vec![px(50.)..px(70.)]);
