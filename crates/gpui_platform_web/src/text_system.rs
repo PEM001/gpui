@@ -228,6 +228,7 @@ impl WebTextSystem {
                         id: glyph_id,
                         position: glyphs.position,
                         advance: px(metrics.advance),
+                        advance_offset: px(0.),
                         is_rtl: None,
                         index: candidate.source.start,
                         is_emoji: candidate.color,
