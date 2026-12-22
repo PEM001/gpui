@@ -1702,6 +1702,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                     id: GlyphId(u32::from(space)),
                     position: point(px(metrics.left), px(0.0)),
                     advance: px(metrics.width),
+                    advance_offset: px(0.),
                     is_rtl: None,
                     index: context
                         .text_system
@@ -1770,6 +1771,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                     id,
                     position: point(px(x), px(-offset.ascenderOffset)),
                     advance: px(glyph_advance),
+                    advance_offset: px(offset.advanceOffset),
                     is_rtl: Some(is_rtl),
                     index: context
                         .text_system
