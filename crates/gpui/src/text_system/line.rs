@@ -305,6 +305,9 @@ impl<'a> ShapedLineCursor<'a> {
                         .map(|glyph| crate::ShapedGlyph {
                             id: glyph.id,
                             position: point(glyph.position.x - previous_x, glyph.position.y),
+                            advance: glyph.advance,
+                            advance_offset: glyph.advance_offset,
+                            is_rtl: glyph.is_rtl,
                             index: glyph.index - previous_index,
                             is_emoji: glyph.is_emoji,
                         })
