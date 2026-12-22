@@ -1852,17 +1852,21 @@ impl PlatformTextSystem for NoopTextSystem {
         let mut glyphs = crate::ShapedGlyphs::default();
         for (ix, c) in text.char_indices() {
             if let Some(glyph) = self.glyph_for_char(FontId(0), c) {
+                let glyph_advance = if glyph.0 == 2 {
+                    em_width * 2.0
+                } else {
+                    em_width
+                };
                 glyphs.push(ShapedGlyph {
                     id: glyph,
                     position: point(position, px(0.)),
+                    advance: glyph_advance,
+                    advance_offset: px(0.),
+                    is_rtl: None,
                     index: ix,
                     is_emoji: glyph.0 == 2,
                 });
-                if glyph.0 == 2 {
-                    position += em_width * 2.0;
-                } else {
-                    position += em_width;
-                }
+                position += glyph_advance;
             } else {
                 position += em_width
             }
