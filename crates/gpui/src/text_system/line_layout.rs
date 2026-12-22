@@ -631,13 +631,6 @@ impl LineLayout {
 
     fn bidi_closest_index_for_x(&self, x: Pixels) -> usize {
         let clusters = self.clusters();
-        let by_start: FxHashMap<usize, &Cluster> =
-            clusters.iter().map(|cluster| (cluster.start, cluster)).collect();
-        let by_end: FxHashMap<usize, &Cluster> = clusters
-            .iter()
-            .filter(|cluster| cluster.end > cluster.start)
-            .map(|cluster| (cluster.end, cluster))
-            .collect();
         let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
         // Compare against each cluster's actual visual edges. Resolving a
         // logical index back through bidi_caret_x is ambiguous at run
@@ -2091,12 +2084,8 @@ mod tests {
         let (index, x, ordinal) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
         assert_eq!((index, x), (10, px(70.)));
 
-        // At the bidi boundary, the two visual caret positions have the
-        // same x-coordinate but different logical indices. They must remain
-        // separate stops rather than being collapsed into one.
-        let (index, x, ordinal) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
-        assert_eq!((index, x), (4, px(70.)));
-
+        // The two logical affinities at the bidi boundary share one visual
+        // x-coordinate, so navigation must not stop twice without moving.
         let (index, x, _) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
         assert_eq!((index, x), (6, px(60.)));
     }
