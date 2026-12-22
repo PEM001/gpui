@@ -2046,6 +2046,26 @@ mod tests {
     }
 
     #[test]
+    fn visual_caret_navigation_follows_painted_order_across_bidi_runs() {
+        let layout = mixed_rtl_layout();
+
+        let (index, x, ordinal) = layout.visual_neighbor(12, None, false).unwrap();
+        assert_eq!((index, x), (11, px(80.)));
+
+        let (index, x, ordinal) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
+        assert_eq!((index, x), (10, px(70.)));
+
+        // At the bidi boundary, the two visual caret positions have the
+        // same x-coordinate but different logical indices. They must remain
+        // separate stops rather than being collapsed into one.
+        let (index, x, ordinal) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
+        assert_eq!((index, x), (4, px(70.)));
+
+        let (index, x, _) = layout.visual_neighbor(index, Some(ordinal), false).unwrap();
+        assert_eq!((index, x), (6, px(60.)));
+    }
+
+    #[test]
     fn rtl_hit_testing_maps_visual_positions_to_logical_indices() {
         let layout = mixed_rtl_layout();
         assert_eq!(layout.index_for_x(px(5.)), Some(0));
