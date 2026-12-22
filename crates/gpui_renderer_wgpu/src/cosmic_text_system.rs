@@ -1315,6 +1315,7 @@ impl CosmicTextSystemState {
                     (glyph.y - glyph.y_offset * f32::from(font_size)).into(),
                 ),
                 advance: px(0.),
+                advance_offset: px(0.),
                 is_rtl: None,
                 index: glyph.start,
                 is_emoji: loaded_font
