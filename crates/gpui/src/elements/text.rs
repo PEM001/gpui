@@ -1625,6 +1625,9 @@ mod tests {
                 id: GlyphId(1),
                 position: point(px(column as f32 * 10.), Pixels::ZERO),
                 index,
+                advance: Pixels::ZERO,
+                advance_offset: Pixels::ZERO,
+                is_rtl: None,
                 is_emoji: false,
             })
             .collect();
