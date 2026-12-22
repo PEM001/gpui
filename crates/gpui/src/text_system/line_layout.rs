@@ -241,7 +241,8 @@ pub struct ShapedGlyph {
     /// The position of this glyph in its containing line.
     pub position: Point<Pixels>,
 
-    /// The horizontal advance assigned to this glyph by the shaping engine.
+    /// The horizontal advance assigned to this glyph by the shaping engine,
+    /// when exposed by the platform. Zero means the platform does not provide it.
     /// This is the glyph's layout cell, not its ink bounds.
     pub advance: Pixels,
 
