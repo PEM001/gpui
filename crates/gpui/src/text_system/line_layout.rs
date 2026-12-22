@@ -241,6 +241,13 @@ pub struct ShapedGlyph {
     /// The position of this glyph in its containing line.
     pub position: Point<Pixels>,
 
+    /// The horizontal advance assigned to this glyph by the shaping engine.
+    /// This is the glyph's layout cell, not its ink bounds.
+    pub advance: Pixels,
+
+    /// The embedding direction reported by the shaping engine, when available.
+    pub is_rtl: Option<bool>,
+
     /// The index of this glyph in the original text.
     pub index: usize,
 
@@ -416,7 +423,10 @@ impl LineLayout {
 
     /// Whether any shaped run is laid out right-to-left.
     pub fn has_rtl(&self) -> bool {
-        self.runs.iter().any(|run| run.glyphs.windows(2).any(|pair| pair[1].index < pair[0].index))
+        self.runs.iter().any(|run| {
+            run.glyphs.iter().any(|glyph| glyph.is_rtl == Some(true))
+                || run.glyphs.windows(2).any(|pair| pair[1].index < pair[0].index)
+        })
     }
 
     fn clusters(&self) -> Vec<Cluster> {
@@ -428,23 +438,29 @@ impl LineLayout {
             while let Some(glyph) = glyphs.next() {
                 let index = glyph.index;
                 let mut left = glyph.position.x;
+                let mut right = glyph.position.x + glyph.advance;
+                let mut shaped_direction = glyph.is_rtl;
                 while glyphs.peek().is_some_and(|next| next.index == index) {
-                    left = left.min(glyphs.next().unwrap().position.x);
+                    let next = glyphs.next().unwrap();
+                    left = left.min(next.position.x);
+                    right = right.max(next.position.x + next.advance);
+                    shaped_direction = shaped_direction.or(next.is_rtl);
                 }
                 let next_index = glyphs.peek().map(|next| next.index);
-                // A run can contain more than one directional segment. Determine
-                // each cluster's direction from its neighboring logical indices
-                // instead of assigning the direction of the whole run to all of
-                // its clusters.
-                let rtl = next_index
-                    .map(|next| next < index)
-                    .or_else(|| previous_index.map(|previous| previous > index))
-                    .unwrap_or(false);
+                // Prefer the embedding direction supplied by the shaper. The
+                // index-order fallback remains for text systems that do not
+                // expose bidi levels.
+                let rtl = shaped_direction.unwrap_or_else(|| {
+                    next_index
+                        .map(|next| next < index)
+                        .or_else(|| previous_index.map(|previous| previous > index))
+                        .unwrap_or(false)
+                });
                 clusters.push(Cluster {
                     start: index,
                     end: index,
                     left,
-                    right: left,
+                    right,
                     rtl,
                 });
                 previous_index = Some(index);
@@ -467,8 +483,14 @@ impl LineLayout {
                 .then_with(|| a.start.cmp(&b.start))
         });
         for ix in 0..clusters.len() {
-            let next_left = clusters.get(ix + 1).map_or(self.width, |cluster| cluster.left);
-            clusters[ix].right = next_left.max(clusters[ix].left);
+            // Shaping engines that provide advances give us the exact layout
+            // cell for each cluster. Keep it; deriving the cell from the next
+            // glyph origin loses the trailing edge of the final glyph and is
+            // especially error-prone for RTL runs with glyph offsets.
+            if clusters[ix].right <= clusters[ix].left {
+                let next_left = clusters.get(ix + 1).map_or(self.width, |cluster| cluster.left);
+                clusters[ix].right = next_left.max(clusters[ix].left);
+            }
         }
         clusters
     }
@@ -1895,6 +1917,8 @@ mod tests {
         ShapedGlyph {
             id: GlyphId(0),
             position: point(px(x), px(0.)),
+            advance: px(10.),
+            is_rtl: None,
             index,
             is_emoji: false,
         }
