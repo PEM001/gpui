@@ -227,6 +227,8 @@ impl WebTextSystem {
                     glyph: ShapedGlyph {
                         id: glyph_id,
                         position: glyphs.position,
+                        advance: px(metrics.advance),
+                        is_rtl: None,
                         index: candidate.source.start,
                         is_emoji: candidate.color,
                     },
