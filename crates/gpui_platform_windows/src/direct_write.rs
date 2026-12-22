@@ -1701,6 +1701,8 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 glyphs.push(ShapedGlyph {
                     id: GlyphId(u32::from(space)),
                     position: point(px(metrics.left), px(0.0)),
+                    advance: px(metrics.width),
+                    is_rtl: None,
                     index: context
                         .text_system
                         .index_converter
@@ -1767,6 +1769,8 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 ShapedGlyph {
                     id,
                     position: point(px(x), px(-offset.ascenderOffset)),
+                    advance: px(glyph_advance),
+                    is_rtl: Some(is_rtl),
                     index: context
                         .text_system
                         .index_converter
