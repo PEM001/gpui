@@ -390,7 +390,7 @@ impl LineLayout {
             return None;
         }
 
-        let mut carets = Vec::new();
+        let mut carets: Vec<(usize, Pixels)> = Vec::new();
         for cluster in self.clusters() {
             let (left_index, right_index) = if cluster.rtl {
                 (cluster.end, cluster.start)
@@ -646,9 +646,9 @@ impl LineLayout {
             })
             .chain([(self.len, self.width, false)])
             .min_by(|(a_index, a_x, a_own), (b_index, b_x, b_own)| {
-                (a_x - x)
+                (*a_x - x)
                     .abs()
-                    .partial_cmp(&(b_x - x).abs())
+                    .partial_cmp(&(*b_x - x).abs())
                     .unwrap_or(cmp::Ordering::Equal)
                     .then_with(|| b_own.cmp(a_own))
                     .then_with(|| a_index.cmp(b_index))
