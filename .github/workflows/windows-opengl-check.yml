@@ -39,3 +39,6 @@ jobs:
 
       - name: Test RTL caret mapping and selection geometry
         run: cargo test -p gpui --lib --features test-support,gpui_platform/opengl --target x86_64-pc-windows-msvc rtl_ -- --nocapture
+
+      - name: Test DirectWrite RTL selection geometry
+        run: cargo test -p gpui_platform_windows --no-default-features --features opengl --target x86_64-pc-windows-msvc rtl_directwrite_advances_cover_the_trailing_edge_of_each_glyph -- --nocapture
