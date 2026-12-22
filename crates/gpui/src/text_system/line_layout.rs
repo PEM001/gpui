@@ -245,6 +245,9 @@ pub struct ShapedGlyph {
     /// This is the glyph's layout cell, not its ink bounds.
     pub advance: Pixels,
 
+    /// The horizontal shaping offset from the glyph's layout cell origin.
+    pub advance_offset: Pixels,
+
     /// The embedding direction reported by the shaping engine, when available.
     pub is_rtl: Option<bool>,
 
@@ -495,13 +498,21 @@ impl LineLayout {
             let mut previous_index = None;
             while let Some(glyph) = glyphs.next() {
                 let index = glyph.index;
-                let mut left = glyph.position.x;
-                let mut right = glyph.position.x + glyph.advance;
+                let cell_left = |glyph: &ShapedGlyph| {
+                    if glyph.is_rtl == Some(true) {
+                        glyph.position.x + glyph.advance_offset
+                    } else {
+                        glyph.position.x - glyph.advance_offset
+                    }
+                };
+                let mut left = cell_left(glyph);
+                let mut right = left + glyph.advance;
                 let mut shaped_direction = glyph.is_rtl;
                 while glyphs.peek().is_some_and(|next| next.index == index) {
                     let next = glyphs.next().unwrap();
-                    left = left.min(next.position.x);
-                    right = right.max(next.position.x + next.advance);
+                    let next_left = cell_left(next);
+                    left = left.min(next_left);
+                    right = right.max(next_left + next.advance);
                     shaped_direction = shaped_direction.or(next.is_rtl);
                 }
                 let next_index = glyphs.peek().map(|next| next.index);
@@ -1976,6 +1987,7 @@ mod tests {
             id: GlyphId(0),
             position: point(px(x), px(0.)),
             advance: px(10.),
+            advance_offset: px(0.),
             is_rtl: None,
             index,
             is_emoji: false,
