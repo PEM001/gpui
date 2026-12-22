@@ -372,6 +372,64 @@ impl LineLayout {
         }
     }
 
+    /// Find the next caret stop in visual paint order. The returned ordinal
+    /// identifies a particular visual caret position, including the two
+    /// distinct positions that can share a logical byte boundary at a bidi
+    /// run transition.
+    pub fn visual_neighbor(
+        &self,
+        index: usize,
+        current_ordinal: Option<usize>,
+        toward_right: bool,
+    ) -> Option<(usize, Pixels, usize)> {
+        if !self.has_rtl() {
+            return None;
+        }
+
+        let mut carets = Vec::new();
+        for cluster in self.clusters() {
+            let (left_index, right_index) = if cluster.rtl {
+                (cluster.end, cluster.start)
+            } else {
+                (cluster.start, cluster.end)
+            };
+            let left = (left_index, cluster.left);
+            let right = (right_index, cluster.right);
+            if carets.last().copied() != Some(left) {
+                carets.push(left);
+            }
+            if carets.last().copied() != Some(right) {
+                carets.push(right);
+            }
+        }
+
+        if carets.len() < 2 {
+            return None;
+        }
+
+        let current = current_ordinal
+            .filter(|ordinal| carets.get(*ordinal).is_some())
+            .or_else(|| {
+                let matching = carets
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (candidate, _))| *candidate == index);
+                if toward_right {
+                    matching.map(|(ordinal, _)| ordinal).next()
+                } else {
+                    matching.map(|(ordinal, _)| ordinal).last()
+                }
+            })?;
+
+        let target = if toward_right {
+            current.checked_add(1)?
+        } else {
+            current.checked_sub(1)?
+        };
+        let (target_index, target_x) = *carets.get(target)?;
+        Some((target_index, target_x, target))
+    }
+
     /// The x position of the caret at the given logical byte index.
     pub fn x_for_index(&self, index: usize) -> Pixels {
         if self.has_rtl() {
