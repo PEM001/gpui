@@ -2101,6 +2101,8 @@ mod tests {
         let mut glyphs = vec![glyph_at(0., 4), glyph_at(10., 2), glyph_at(20., 0)];
         for glyph in &mut glyphs {
             glyph.advance = px(10.);
+            glyph.advance_offset = px(2.);
+            glyph.position.x -= px(2.);
             glyph.is_rtl = Some(true);
         }
         let layout = LineLayout {
