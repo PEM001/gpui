@@ -2713,6 +2713,46 @@ mod tests {
     }
 
     #[test]
+    fn rtl_selection_uses_shaped_cluster_advances() -> Result<()> {
+        let system = DirectWriteTextSystem::new()?;
+        let font_id = system.font_id(&Font {
+            family: "Segoe UI".into(),
+            ..Default::default()
+        })?;
+
+        for text in ["طرف", "تست"] {
+            let layout = system.layout_line(
+                text,
+                px(16.),
+                &[FontRun {
+                    font_id,
+                    len: text.len(),
+                }],
+            );
+            assert!(layout.has_rtl(), "{text:?} should retain its DirectWrite bidi level");
+
+            let whole = layout.x_ranges_for_index_range(0..text.len());
+            assert_eq!(whole.len(), 1, "{text:?} should paint one continuous selection");
+
+            for (start, character) in text.char_indices() {
+                let end = start + character.len_utf8();
+                let ranges = layout.x_ranges_for_index_range(start..end);
+                assert_eq!(ranges.len(), 1, "{text:?} character {character:?}");
+                let range = &ranges[0];
+                assert!(range.end > range.start, "{text:?} character {character:?} has no cell width");
+
+                let midpoint = (range.start + range.end) / 2.;
+                let hit = layout.closest_index_for_x(midpoint);
+                assert!(
+                    text.char_indices().any(|(index, _)| index == hit) || hit == text.len(),
+                    "{text:?}: hit test returned non-boundary byte index {hit}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rtl_runs_are_laid_out_in_visual_order() -> Result<()> {
         let platform_text_system = DirectWriteTextSystem::new()?;
         let font_id = platform_text_system.font_id(&Font {
