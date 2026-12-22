@@ -399,10 +399,22 @@ impl LineLayout {
             };
             let left = (left_index, cluster.left);
             let right = (right_index, cluster.right);
-            if carets.last().copied() != Some(left) {
+            // Adjacent bidi runs can expose two logical indices at the exact
+            // same visual x. They are one visual caret stop: keep the index
+            // belonging to the cluster on the right, rather than requiring a
+            // key press that changes the logical index but not the caret x.
+            if let Some(last) = carets.last_mut()
+                && (last.1 - left.1).abs() <= px(0.5)
+            {
+                *last = left;
+            } else if carets.last().copied() != Some(left) {
                 carets.push(left);
             }
-            if carets.last().copied() != Some(right) {
+            if let Some(last) = carets.last_mut()
+                && (last.1 - right.1).abs() <= px(0.5)
+            {
+                *last = right;
+            } else if carets.last().copied() != Some(right) {
                 carets.push(right);
             }
         }
@@ -627,17 +639,28 @@ impl LineLayout {
             .map(|cluster| (cluster.end, cluster))
             .collect();
         let under = clusters.iter().find(|cluster| cluster.left <= x && x < cluster.right);
-        clusters.iter().map(|cluster| cluster.start).chain([self.len])
-            .min_by(|&a, &b| {
-                let distance_a = (self.bidi_caret_x(&clusters, &by_start, &by_end, a) - x).abs();
-                let distance_b = (self.bidi_caret_x(&clusters, &by_start, &by_end, b) - x).abs();
-                let own_a = under.is_some_and(|cluster| a == cluster.start || a == cluster.end);
-                let own_b = under.is_some_and(|cluster| b == cluster.start || b == cluster.end);
-                distance_a
-                    .partial_cmp(&distance_b)
-                    .unwrap_or(cmp::Ordering::Equal)
-                    .then_with(|| own_b.cmp(&own_a))
+        // Compare against each cluster's actual visual edges. Resolving a
+        // logical index back through bidi_caret_x is ambiguous at run
+        // boundaries, where one byte boundary may have two visual affinities;
+        // that ambiguity caused mouse drags to omit the RTL endpoint.
+        clusters
+            .iter()
+            .flat_map(|cluster| {
+                [
+                    (cluster.start, cluster.x_at(cluster.start), under.is_some_and(|u| u.start == cluster.start)),
+                    (cluster.end, cluster.x_at(cluster.end), under.is_some_and(|u| u.start == cluster.start)),
+                ]
             })
+            .chain([(self.len, self.width, false)])
+            .min_by(|(a_index, a_x, a_own), (b_index, b_x, b_own)| {
+                (a_x - x)
+                    .abs()
+                    .partial_cmp(&(b_x - x).abs())
+                    .unwrap_or(cmp::Ordering::Equal)
+                    .then_with(|| b_own.cmp(a_own))
+                    .then_with(|| a_index.cmp(b_index))
+            })
+            .map(|(index, _, _)| index)
             .unwrap_or(0)
     }
 
